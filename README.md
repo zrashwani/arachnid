@@ -3,7 +3,7 @@
 This library will crawl all unique internal links found on a given website
 up to a specified maximum page depth.
 
-This library is using [_symfony/panther_](https://github.com/symfony/panther) & [FriendsOfPHP/Goutte](https://github.com/FriendsOfPHP/Goutte) libraries to scrap site pages and extract main SEO-related info, including: 
+This library is using [_symfony/panther_](https://github.com/symfony/panther) & [Symfony BrowserKit](https://symfony.com/doc/current/components/browser_kit.html) (`HttpBrowser`) libraries to scrap site pages and extract main SEO-related info, including: 
 `title`, `h1 elements`, `h2 elements`, `statusCode`, `contentType`, `meta description`, `meta keyword` and `canonicalLink`.
 
 
@@ -15,7 +15,7 @@ Josh Lockhart adapted the original blog post's code (with permission)
 for Composer and Packagist and updated the syntax to conform with
 the PSR-2 coding standard.
 
-[![Build Status](https://travis-ci.com/zrashwani/arachnid.svg?branch=master)](https://travis-ci.com/zrashwani/arachnid)
+[![Tests](https://github.com/zrashwani/arachnid/actions/workflows/tests.yml/badge.svg)](https://github.com/zrashwani/arachnid/actions/workflows/tests.yml)
 [![codecov](https://codecov.io/gh/zrashwani/arachnid/branch/master/graph/badge.svg)](https://codecov.io/gh/zrashwani/arachnid)
 
 ## Sponsored By
@@ -44,7 +44,7 @@ Here's a quick demo to crawl a website:
 
     $url = 'http://www.example.com';
     $linkDepth = 3;
-    // Initiate crawl, by default it will use http client (GoutteClient), 
+    // Initiate crawl, by default it will use the plain HTTP client (Symfony HttpBrowser)
     $crawler = new \Arachnid\Crawler($url, $linkDepth);
     $crawler->traverse();
 
@@ -131,11 +131,23 @@ or creating Http client scrapper with desired options:
     $brokenLinks = $collection->getBrokenLinks();
    
     //getting links for specific depth
-    $depth2Links = $collection->getByDepth(2);
+    $depth2Links = $collection->filterByDepth(2);
 
     //getting external links inside site
     $externalLinks = $collection->getExternalLinks();
 ```
+
+## Running the tests
+
+```
+composer install
+./vendor/bin/bdi detect drivers   # chromedriver for the headless tests (bdi itself needs PHP <= 8.5)
+composer test
+```
+
+Tests that reach the internet are in the `network` group and tests that need Chrome are in the
+`headless` group; skip them with `--exclude-group network --exclude-group headless`. The local test
+web server listens on port 9001 by default; set `ARACHNID_TEST_PORT` to use another port.
 
 ## How to Contribute
 
@@ -148,11 +160,11 @@ It is very important to separate new features or improvements into separate feat
 and to send a pull request for each branch. This allows me to review and pull in new features
 or improvements individually.
 
-All pull requests must adhere to the [PSR-2 standard][psr2].
+All pull requests must adhere to the [PSR-12 standard](https://www.php-fig.org/psr/psr-12/).
 
 ## System Requirements
 
-* PHP 7.2.0+
+* PHP 8.2+ (tested on 8.2 – 8.6)
 
 ## Authors
 
@@ -164,7 +176,6 @@ All pull requests must adhere to the [PSR-2 standard][psr2].
 MIT Public License
 
 [composer]: http://getcomposer.org/
-[psr2]: https://github.com/php-fig/fig-standards/blob/master/accepted/PSR-2-coding-style-guide.md
 [psr3]: https://github.com/php-fig/fig-standards/blob/master/accepted/PSR-3-logger-interface.md
 [monolog]: https://github.com/Seldaek/monolog
 

@@ -1,103 +1,89 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Arachnid;
 
-use Tightenco\Collect\Support\Collection;
-use Arachnid\Link;
+use Illuminate\Support\Collection;
 
 /**
  * LinksCollection
  * class to get simple statistics about links
+ *
+ * @extends Collection<array-key, mixed>
  */
 class LinksCollection extends Collection
 {
-    public function __construct($items = array())
-    {
-        parent::__construct($items);
-    }
-    
     /**
      * getting links in specific depth
-     * @param int $depth
-     * @return LinksCollection
      */
-    public function filterByDepth($depth)
+    public function filterByDepth(int $depth): static
     {
-        return $this->filter(function (Link $link) use ($depth) {
-            return $link->getCrawlDepth() == $depth;
-        })->map(function (Link $link) {
-            return [
+        return $this->filter(fn (Link $link): bool => $link->getCrawlDepth() === $depth)
+            ->map(fn (Link $link): array => [
                 'source_page' => $link->getParentUrl(),
                 'link' => $link->getAbsoluteUrl(),
-            ];
-        });
+            ]);
     }
-    
+
     /**
      * getting broken links
      * @param bool $showSummaryInfo if set to true, it will return only status_code and source page
-     * @return LinksCollection
      */
-    public function getBrokenLinks($showSummaryInfo = false)
+    public function getBrokenLinks(bool $showSummaryInfo = false): static
     {
-        $brokenLinks = $this->filter(function (Link $link) {
-            return !$link->shouldNotVisit() &&  //exclude links that are not visited
-                    $link->checkCrawlableStatusCode()===false;
-        });
-        
-        return $showSummaryInfo===false? //retrieve summary or details of links
-                $brokenLinks:
-                $brokenLinks->map(function (Link $link) {
-                    return [
-                'source_page' => $link->getParentUrl(),
-                'link' => $link->getAbsoluteUrl(),
-                'status_code' => $link->getStatusCode(),
-            ];
-                });
+        $brokenLinks = $this->filter(
+            fn (Link $link): bool => !$link->shouldNotVisit() // exclude links that are not visited
+                && $link->checkCrawlableStatusCode() === false
+        );
+
+        if ($showSummaryInfo === false) {
+            return $brokenLinks;
+        }
+
+        return $brokenLinks->map(fn (Link $link): array => [
+            'source_page' => $link->getParentUrl(),
+            'link' => $link->getAbsoluteUrl(),
+            'status_code' => $link->getStatusCode(),
+        ]);
     }
-    
+
     /**
      * getting links grouped by depth of first traversing
-     * @return LinksCollection
      */
-    public function groupLinksByDepth()
+    public function groupLinksByDepth(): static
     {
-        $final_items = [];
-        $this->each(function (Link $linkObj, $uri) use (&$final_items) {
-            $final_items[$linkObj->getCrawlDepth()][$uri] = [
-               'link'  => $linkObj->getAbsoluteUrl(),
-               'source_page' => $linkObj->getParentUrl(),
+        $finalItems = [];
+        $this->each(function (Link $linkObj, $uri) use (&$finalItems): void {
+            $finalItems[$linkObj->getCrawlDepth()][$uri] = [
+                'link' => $linkObj->getAbsoluteUrl(),
+                'source_page' => $linkObj->getParentUrl(),
             ];
         });
-        
-        ksort($final_items);
-        return $this->make($final_items);
+
+        ksort($finalItems);
+        return static::make($finalItems);
     }
-    
+
     /**
      * getting links organized by source page as following:
      * [ "source_page1" => [children links], "source_page2" => [children_links], ...]
-     * @return LinksCollection
      */
-    public function groupLinksGroupedBySource()
+    public function groupLinksGroupedBySource(): static
     {
-        return $this->map(function (Link $linkObj) {
-            return
-                            ['link' => $linkObj->getAbsoluteUrl(),
-                             'source_link' => $linkObj->getParentUrl()];
-        })
-                    ->unique('link')
-                    ->groupBy('source_link');
+        return $this->map(fn (Link $linkObj): array => [
+            'link' => $linkObj->getAbsoluteUrl(),
+            'source_link' => $linkObj->getParentUrl(),
+        ])
+            ->unique('link')
+            ->groupBy('source_link');
     }
-    
+
     /**
      * getting external links found in collection
-     * @return LinksCollection
      */
-    public function getExternalLinks()
+    public function getExternalLinks(): static
     {
-        return $this->filter(function (Link $linkObj) {
-            return $linkObj->isExternal();
-        });
+        return $this->filter(fn (Link $linkObj): bool => $linkObj->isExternal());
     }
 }

@@ -1,14 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Arachnid;
 
-use GuzzleHttp\Exception\ClientException;
-use Symfony\Component\DomCrawler\Crawler as DomCrawler;
 use Arachnid\Adapters\CrawlingAdapterInterface;
 use Arachnid\Adapters\CrawlingFactory;
-use Psr\Log\LogLevel;
-use Arachnid\Link;
 use Arachnid\Exceptions\InvalidUrlException;
+use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
+use Symfony\Component\DomCrawler\Crawler as DomCrawler;
 
 /**
  * Crawler
@@ -27,111 +28,99 @@ use Arachnid\Exceptions\InvalidUrlException;
  * @package Crawler
  * @author  Josh Lockhart <https://github.com/codeguy>
  * @author  Zeid Rashwani <http://zrashwani.com>
- * @version 1.0.4
  */
 class Crawler
 {
-    const HTML_CONTENT_TYPE = 'text/html';
+    public const HTML_CONTENT_TYPE = 'text/html';
 
     /**
-     * Scrap client used for crawling the files, can be either Goutte or Panther chrome headless browser
-     * @var CrawlingAdapterInterface $scrapClient
+     * Scrap client used for crawling the files, can be either the HTTP browser or Panther chrome headless browser
      */
-    protected $scrapClient;
+    protected ?CrawlingAdapterInterface $scrapClient = null;
 
     /**
      * The base URL from which the crawler begins crawling
-     * @var Link
      */
-    protected $baseUrl;
+    protected Link $baseUrl;
 
     /**
      * The max depth the crawler will crawl
-     * @var int
      */
-    protected $maxDepth;
+    protected int $maxDepth;
 
     /**
      * Array of links (and related data) found by the crawler
-     * @var array
+     * @var array<string, Link>
      */
-    protected $visitedLinks;
+    protected array $visitedLinks = [];
 
     /**
      * queue of links to visit
-     * @var SplQueue
+     * @var \SplQueue<Link>
      */
-    protected $linksToVisit;
+    protected \SplQueue $linksToVisit;
 
     /**
      * callable for filtering specific links and prevent crawling others
-     * @var \Closure
+     * @var (callable(Link): bool)|null
      */
-    protected $filterCallback;
+    protected $filterCallback = null;
 
     /**
-     * set logger to the crawler
-     * @var \Psr\Log\LoggerInterface
+     * logger used by the crawler
      */
-    protected $logger;
+    protected ?LoggerInterface $logger = null;
 
     /**
      * configuration for scrapping client
-     * @var array
+     * @var array<string, mixed>
      */
-    private $config;
+    private array $config;
 
     /**
      * use headless browser crawler
-     * @var boolean
      */
-    private $headlessBrowserEnabled;
+    private bool $headlessBrowserEnabled = false;
 
     /**
      * Links' container
-     * @var array<string,Link>
+     * @var array<string, Link>
      */
-    private $links;
+    private array $links = [];
 
     /**
-     * Constructor
      * @param string $baseUrl base url to be crawled
-     * @param int    $maxDepth depth of links to be crawled
-     * @param array  $config guzzle client extra options
+     * @param int $maxDepth depth of links to be crawled
+     * @param array<string, mixed> $config scrapping client extra options
      */
-    public function __construct($baseUrl, $maxDepth = 3, $config = [])
+    public function __construct(string $baseUrl, int $maxDepth = 3, array $config = [])
     {
         $this->baseUrl = new Link($baseUrl);
         $this->maxDepth = $maxDepth;
-        $this->links = array();
         $this->config = $config;
+        $this->linksToVisit = new \SplQueue();
     }
 
     /**
      * Initiate the crawl
-     * @param UriInterface $link
-     * @return \Arachnid\Crawler
      */
-    public function traverse(Link $link = null)
+    public function traverse(?Link $link = null): static
     {
-        if ($link === null) {
-            $link = $this->baseUrl;
-        }
+        $link ??= $this->baseUrl;
 
         $this->linksToVisit = new \SplQueue();
         $this->linksToVisit->enqueue($link);
 
         while (!$this->linksToVisit->isEmpty()) {
-            /* @var $currLink Link */
+            /** @var Link $currLink */
             $currLink = $this->linksToVisit->dequeue();
             $currUrl = $currLink->getAbsoluteUrl(false);
-            if (isset($this->visitedLinks[$currUrl]) === true) {
+            if (isset($this->visitedLinks[$currUrl])) {
                 continue;
             }
-            if ($currLink->getCrawlDepth() >= $this->maxDepth &&
-               $currLink->isCrawlable()) {
-                //if link is same of exceeding max crawl depth, just check
-                //the headers (to see if it is broken or not) and don't traverse
+            if ($currLink->getCrawlDepth() >= $this->maxDepth && $currLink->isCrawlable()) {
+                // if link is at or beyond max crawl depth, just check
+                // the headers (to see if it is broken or not) and don't traverse
                 $this->fillHeaderInfo($currLink);
                 $currLink->setAsShouldVisit(false);
             } else {
@@ -145,59 +134,50 @@ class Crawler
 
     /**
      * Get links (and related data) found by the crawler
-     * @return array
+     * @return array<string, Link>
      */
-    public function getLinks()
+    public function getLinks(): array
     {
         if ($this->filterCallback === null) {
-            $links = $this->visitedLinks;
-        } else {
-            $links = array_filter($this->visitedLinks, function (Link $linkObj) {
-                /* @var $linkObj Link */
-                return $linkObj->shouldNotVisit() === false;
-            });
+            return $this->visitedLinks;
         }
 
-        return $links;
+        return array_filter(
+            $this->visitedLinks,
+            fn (Link $linkObj): bool => $linkObj->shouldNotVisit() === false
+        );
     }
 
     /**
      * get links information as array
-     * @return array
+     * @return array<string, array<string, mixed>>
      */
-    public function getLinksArray($includeOnlyVisited = false)
+    public function getLinksArray(bool $includeOnlyVisited = false): array
     {
         $links = $this->getLinks();
 
         if ($includeOnlyVisited === true) {
-            $links = array_filter($links, function (Link $linkObj) {
-                /* @var $linkObj Link */
-                return $linkObj->shouldNotVisit() === false;
-            });
+            $links = array_filter($links, fn (Link $linkObj): bool => $linkObj->shouldNotVisit() === false);
         }
 
-        return array_map(function (Link $link) {
-            return [
-                'fullUrl' => $link->getAbsoluteUrl(),
-                'uri' => $link->getPath(),
-                'metaInfo' => $link->getMetaInfoArray(),
-                'parentLink' => $link->getParentUrl(),
-                'statusCode' => $link->getStatusCode(),
-                'status' => $link->getStatus(),
-                'contentType' => $link->getContentType(),
-                'errorInfo' => $link->getErrorInfo(),
-                'crawlDepth' => $link->getCrawlDepth(),
-                'isExternal' => $link->isExternal()
-            ];
-        }, $links);
+        return array_map(fn (Link $link): array => [
+            'fullUrl' => $link->getAbsoluteUrl(),
+            'uri' => $link->getPath(),
+            'metaInfo' => $link->getMetaInfoArray(),
+            'parentLink' => $link->getParentUrl(),
+            'statusCode' => $link->getStatusCode(),
+            'status' => $link->getStatus(),
+            'contentType' => $link->getContentType(),
+            'errorInfo' => $link->getErrorInfo(),
+            'crawlDepth' => $link->getCrawlDepth(),
+            'isExternal' => $link->isExternal(),
+        ], $links);
     }
 
     /**
      * Crawl single URL
-     * @param Link $linkObj
-     * @param int    $depth
      */
-    protected function traverseSingle(Link $linkObj)
+    protected function traverseSingle(Link $linkObj): void
     {
         $depth = $linkObj->getCrawlDepth();
         $fullUrl = $linkObj->getAbsoluteUrl(false);
@@ -214,7 +194,11 @@ class Crawler
         $filterLinks = $this->filterCallback;
         if ($filterLinks !== null && $filterLinks($linkObj) === false) {
             $linkObj->setAsShouldVisit(false);
-            $this->log(LogLevel::INFO, 'skipping "' . $fullUrl . '" url not matching filter criteria', ['depth' => $depth]);
+            $this->log(
+                LogLevel::INFO,
+                'skipping "' . $fullUrl . '" url not matching filter criteria',
+                ['depth' => $depth]
+            );
             return;
         }
 
@@ -226,16 +210,8 @@ class Crawler
             if ($linkObj->checkCrawlableStatusCode() === true) {
                 $this->fillSingleLinkInfo($linkObj);
             }
-        } catch (ClientException $e) {
-            if ($filterLinks && $filterLinks($linkObj) === false) {
-                $this->log(LogLevel::INFO, $fullUrl . ' skipping storing broken link not matching filter criteria');
-            } else {
-                $linkObj->setStatusCode($e->getResponse()->getStatusCode());
-                $linkObj->setErrorInfo($e->getResponse()->getStatusCode());
-                $this->log(LogLevel::ERROR, $fullUrl . ' broken link detected code=' . $e->getResponse()->getStatusCode());
-            }
-        } catch (\Exception $e) {
-            if ($filterLinks && $filterLinks($linkObj) === false) {
+        } catch (\Throwable $e) {
+            if ($filterLinks !== null && $filterLinks($linkObj) === false) {
                 $this->log(LogLevel::INFO, $linkObj . ' skipping broken link not matching filter criteria');
             } else {
                 $linkObj->setStatusCode(500);
@@ -247,36 +223,32 @@ class Crawler
 
     /**
      * create and configure client used for scrapping
-     * it will configure goutte client by default
-     * @return CrawlingAdapterInterface
+     * it will configure the plain HTTP browser by default
      */
-    public function getScrapClient()
+    public function getScrapClient(): CrawlingAdapterInterface
     {
         if ($this->scrapClient === null) {
-            if ($this->headlessBrowserEnabled === true) {
-                $scrapClient = CrawlingFactory::create(CrawlingFactory::TYPE_HEADLESS_BROWSER, $this->config);
-            } else {
-                $scrapClient = CrawlingFactory::create(CrawlingFactory::TYPE_HTTP_CLIENT, $this->config);
-            }
-            $this->setScrapClient($scrapClient);
+            $type = $this->headlessBrowserEnabled
+                ? CrawlingFactory::TYPE_HEADLESS_BROWSER
+                : CrawlingFactory::TYPE_HTTP_CLIENT;
+            $this->setScrapClient(CrawlingFactory::create($type, $this->config));
         }
         return $this->scrapClient;
     }
 
     /**
      * set custom scrap client
-     * @param CrawlingAdapterInterface $client
      */
-    public function setScrapClient(CrawlingAdapterInterface $client)
+    public function setScrapClient(CrawlingAdapterInterface $client): static
     {
         $this->scrapClient = $client;
+        return $this;
     }
 
     /**
      * enable headless browser by using chrome client in the background
-     * @return $this
      */
-    public function enableHeadlessBrowserMode()
+    public function enableHeadlessBrowserMode(): static
     {
         $this->headlessBrowserEnabled = true;
         return $this;
@@ -284,10 +256,9 @@ class Crawler
 
     /**
      * set callback to filter links by specific criteria
-     * @param \Closure $filterCallback
-     * @return \Arachnid\Crawler
+     * @param callable(Link): bool $filterCallback
      */
-    public function filterLinks(\Closure $filterCallback)
+    public function filterLinks(callable $filterCallback): static
     {
         $this->filterCallback = $filterCallback;
         return $this;
@@ -295,22 +266,20 @@ class Crawler
 
     /**
      * Extract links information from url
-     * @param  \Symfony\Component\DomCrawler\Crawler $crawler
-     * @param Link $pageLink
      */
-    public function extractLinksInfo(DomCrawler $crawler, Link $pageLink)
+    public function extractLinksInfo(DomCrawler $crawler, Link $pageLink): void
     {
-        $crawler->filter('a')->each(function (DomCrawler $node, $i) use ($pageLink) {
+        $crawler->filter('a')->each(function (DomCrawler $node) use ($pageLink): void {
             $nodeText = trim($node->html());
-            $href = $node->extract(['href']);
-            if (count($href) == 0 || empty($href[0]) === true) {
+            $href = $node->attr('href');
+            if ($href === null || $href === '') {
                 return;
             }
             $pageLinkClone = new Link(
                 $pageLink->getAbsoluteUrl(false),
                 $pageLink->getParentLink()
             );
-            $nodeLink = new Link($href[0], $pageLinkClone);
+            $nodeLink = new Link($href, $pageLinkClone);
             $nodeLink->addMetaInfo('linksText', $nodeText);
             if (!isset($this->visitedLinks[$nodeLink->getAbsoluteUrl(false)])) {
                 $this->linksToVisit->enqueue($nodeLink);
@@ -320,134 +289,116 @@ class Crawler
 
     /**
      * set logger to the crawler
-     * @param $logger \Psr\Log\LoggerInterface
-     * @return \Arachnid\Crawler
      */
-    public function setLogger($logger)
+    public function setLogger(?LoggerInterface $logger): static
     {
         $this->logger = $logger;
         return $this;
     }
-    
-    protected function fillHeaderInfo(Link $linkObj)
+
+    protected function fillHeaderInfo(Link $linkObj): void
     {
         try {
             $headers = $this->extractHeaders($linkObj);
-            $statusCode = $headers['status-code'];
-            $linkObj->setStatusCode($statusCode);
-            $linkObj->setStatus($headers['status']);
-            if (isset($headers['content-type']) == true) {
+            $linkObj->setStatusCode($headers['status-code'] ?? null);
+            $linkObj->setStatus($headers['status'] ?? null);
+            if (isset($headers['content-type'])) {
                 $linkObj->setContentType($headers['content-type']);
             }
-        } catch (InvalidUrlException $ex) {
+        } catch (InvalidUrlException) {
             $linkObj->setStatusCode(404);
-            $linkObj->setStatus("Invalid URL");
+            $linkObj->setStatus('Invalid URL');
         }
     }
 
-    protected function fillSingleLinkInfo(Link $linkObj)
+    protected function fillSingleLinkInfo(Link $linkObj): void
     {
-        if (strpos($linkObj->getContentType(), Crawler::HTML_CONTENT_TYPE) !== false) {
-            if ($linkObj->isExternal() === false) {
-                $client = $this->getScrapClient();
-                $crawler = $client->requestPage($linkObj->getAbsoluteUrl());
-                $this->extractMetaInfo($crawler, $linkObj);
-                $this->extractLinksInfo($crawler, $linkObj);
-            }
+        if (!str_contains((string) $linkObj->getContentType(), self::HTML_CONTENT_TYPE)) {
+            return;
+        }
+        if ($linkObj->isExternal() === false) {
+            $crawler = $this->getScrapClient()->requestPage($linkObj->getAbsoluteUrl());
+            $this->extractMetaInfo($crawler, $linkObj);
+            $this->extractLinksInfo($crawler, $linkObj);
         }
     }
 
     /**
      * Extract meta title/description/keywords information from url
-     * @param DomCrawler $crawler
-     * @param Link $currentLink
      */
-    protected function extractMetaInfo(DomCrawler $crawler, Link $currentLink)
+    protected function extractMetaInfo(DomCrawler $crawler, Link $currentLink): void
     {
-        $currentLink->setMetaInfo('title', '');
+        $currentLink->setMetaInfo('title', trim(strip_tags($crawler->filter('title')->html(''))));
         $currentLink->setMetaInfo('metaKeywords', '');
         $currentLink->setMetaInfo('metaDescription', '');
 
-        $currentLink->setMetaInfo('title', trim(strip_tags($crawler->filter('title')->html())));
+        $crawler->filterXPath('//meta[@name="description"]')->each(
+            fn (DomCrawler $node) => $currentLink->setMetaInfo(
+                'metaDescription',
+                strip_tags($node->attr('content') ?? '')
+            )
+        );
+        $crawler->filterXPath('//meta[@name="keywords"]')->each(
+            fn (DomCrawler $node) => $currentLink->setMetaInfo('metaKeywords', trim($node->attr('content') ?? ''))
+        );
+        $crawler->filterXPath('//link[@rel="canonical"]')->each(
+            fn (DomCrawler $node) => $currentLink->setMetaInfo('canonicalLink', trim($node->attr('href') ?? ''))
+        );
 
-        $crawler->filterXPath('//meta[@name="description"]')->each(function (DomCrawler $node) use (&$currentLink) {
-            $currentLink->setMetaInfo('metaDescription', strip_tags($node->attr('content')));
-        });
-        $crawler->filterXPath('//meta[@name="keywords"]')->each(function (DomCrawler $node) use (&$currentLink) {
-            $currentLink->setMetaInfo('metaKeywords', trim($node->attr('content')));
-        });
-        $crawler->filterXPath('//link[@rel="canonical"]')->each(function (DomCrawler $node) use (&$currentLink) {
-            $currentLink->setMetaInfo('canonicalLink', trim($node->attr('href')));
-        });
-
-        $h1Count = $crawler->filter('h1')->count();
-        $currentLink->setMetaInfo('h1Count', $h1Count);
-        $currentLink->setMetaInfo('h1Contents', array());
-        if ($h1Count > 0) {
-            $crawler->filter('h1')->each(function (DomCrawler $node, $i) use ($currentLink) {
-                $currentLink->addMetaInfo('h1Contents', trim($node->text()));
-            });
-        }
-
-        $h2Count = $crawler->filter('h2')->count();
-        $currentLink->setMetaInfo('h2Count', $h2Count);
-        $currentLink->setMetaInfo('h2Contents', array());
-        if ($h2Count > 0) {
-            $crawler->filter('h2')->each(function (DomCrawler $node, $i) use ($currentLink) {
-                $currentLink->addMetaInfo('h2Contents', trim($node->text()));
+        foreach (['h1', 'h2'] as $heading) {
+            $nodes = $crawler->filter($heading);
+            $currentLink->setMetaInfo($heading . 'Count', $nodes->count());
+            $currentLink->setMetaInfo($heading . 'Contents', []);
+            $nodes->each(function (DomCrawler $node) use ($currentLink, $heading): void {
+                $currentLink->addMetaInfo($heading . 'Contents', trim($node->text()));
             });
         }
     }
-    
+
     /**
      * extract headers array for the link url
-     * @return array
+     * @return array<string, mixed>
      */
-    protected function extractHeaders(Link $linkObj)
+    protected function extractHeaders(Link $linkObj): array
     {
-        stream_context_set_default([
-            'ssl' => [
-                'verify_peer' => false,
-                'verify_peer_name' => false,
-                ],
-        ]);
-        
         $absoluteUrl = $linkObj->getAbsoluteUrl();
         if (filter_var($absoluteUrl, FILTER_VALIDATE_URL) === false) {
             throw new InvalidUrlException("Invalid Url: {$absoluteUrl}");
         }
-        $headersArrRaw = @get_headers($absoluteUrl, 1);
-        
+
+        // scoped to this request only (previously applied to the global default stream context)
+        $context = stream_context_create([
+            'ssl' => [
+                'verify_peer' => false,
+                'verify_peer_name' => false,
+            ],
+        ]);
+        $headersArrRaw = @get_headers($absoluteUrl, true, $context);
+
         if ($headersArrRaw === false) {
             throw new InvalidUrlException("cannot get headers for {$absoluteUrl}");
         }
-        
+
         $headersArr = array_change_key_case($headersArrRaw, CASE_LOWER);
-        if (isset($headersArr[0]) === true && strpos($headersArr[0], 'HTTP/') !== false) {
+        if (isset($headersArr[0]) && str_contains($headersArr[0], 'HTTP/')) {
             $statusStmt = $headersArr[0];
-            $statusParts = explode(' ', $statusStmt);
-            $headersArr['status-code'] = $statusParts[1];
-            
-            $statusIndex = strrpos($statusStmt, $statusParts[1])+ strlen($statusParts[1])+1;
-            $headersArr['status'] = trim(substr($statusStmt, $statusIndex));
+            $statusParts = explode(' ', $statusStmt, 3);
+            $headersArr['status-code'] = (int) ($statusParts[1] ?? 0);
+            $headersArr['status'] = trim($statusParts[2] ?? '');
         }
-        if (is_array($headersArr['content-type']) === true) {
+        if (isset($headersArr['content-type']) && is_array($headersArr['content-type'])) {
             $headersArr['content-type'] = end($headersArr['content-type']);
         }
-        
+
         return $headersArr;
     }
 
     /**
      * logging activity of the crawler in case logger is associated
-     * @param string $level
-     * @param string $message
-     * @param array $context
+     * @param array<string, mixed> $context
      */
-    protected function log($level, $message, array $context = array())
+    protected function log(string $level, string $message, array $context = []): void
     {
-        if (isset($this->logger) === true) {
-            $this->logger->log($level, $message, $context);
-        }
+        $this->logger?->log($level, $message, $context);
     }
 }

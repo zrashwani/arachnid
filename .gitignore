@@ -6,3 +6,4 @@ composer.lock
 /coverage/
 /drivers/
 .phpunit.result.cache
+.phpunit.cache/

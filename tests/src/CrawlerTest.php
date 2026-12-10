@@ -2,18 +2,30 @@
 
 namespace Arachnid;
 
-use Arachnid\Link;
 use Arachnid\Adapters\CrawlingFactory;
+use Monolog\Level;
 use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
 
 use Symfony\Component\Panther\PantherTestCaseTrait;
 use Symfony\Component\Panther\Client as PantherClient;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\BrowserKit\HttpBrowser;
 
 class CrawlerTest extends TestCase
 {
-    public static $baseTestUrl = 'http://127.0.0.1:9001';
+    public static string $baseTestUrl;
+
+    private static function testPort(): int
+    {
+        return (int) (getenv('ARACHNID_TEST_PORT') ?: 9001);
+    }
+
+    public static function setUpBeforeClass(): void
+    {
+        self::$baseTestUrl = 'http://127.0.0.1:' . self::testPort();
+    }
     
     use PantherTestCaseTrait;
     
@@ -22,7 +34,8 @@ class CrawlerTest extends TestCase
         $options = [
             'webServerDir' => __DIR__.'/../data',
             'hostname' => '127.0.0.1',
-            'port' => 9001
+            'port' => self::testPort(),
+            'router' => __DIR__.'/../router.php',
         ];
         self::startWebServer($options);
         parent::setUp();
@@ -37,14 +50,15 @@ class CrawlerTest extends TestCase
     /**
      * test crawling remote file, ex. google.com
      */
+    #[Group('network')]
     public function testRemoteFile()
     {
         $url = 'https://www.google.com/';
         $crawler = new Crawler($url, 1);
         $crawler->traverse();
         $links = $crawler->getLinks();
-        $this->assertEquals(Adapters\GoutteAdapter::class, get_class($crawler->getScrapClient()));
-        $this->assertEquals(\Goutte\Client::class, get_class($crawler->getScrapClient()->getClient()));
+        $this->assertInstanceOf(Adapters\HttpBrowserAdapter::class, $crawler->getScrapClient());
+        $this->assertInstanceOf(HttpBrowser::class, $crawler->getScrapClient()->getClient());
 
         /*@var $link Link */
         $mainLink = $links[$url];
@@ -57,6 +71,7 @@ class CrawlerTest extends TestCase
     /**
      * test scrapping chrome scrapping client
      */
+    #[Group('headless')]
     public function testSetScrapClient()
     {
         $crawler = new Crawler('index', 1);
@@ -73,7 +88,7 @@ class CrawlerTest extends TestCase
         $crawler2->enableHeadlessBrowserMode();
         $this->assertInstanceOf(
             PantherClient::class,
-            $crawler->getScrapClient()->getClient()
+            $crawler2->getScrapClient()->getClient()
         );
     }
 
@@ -154,7 +169,7 @@ class CrawlerTest extends TestCase
         $links = $crawler->getLinks();
 
         $this->assertEquals(200, $links[$filePath]->getStatusCode());
-        $this->greaterThan(8, count($links));
+        $this->assertGreaterThan(8, count($links));
         
         $this->assertArrayHasKey('http://facebook.com', $links);
         $this->assertArrayHasKey(self::$baseTestUrl.'/sub_dir/level2-3.html', $links);
@@ -184,6 +199,7 @@ class CrawlerTest extends TestCase
     /**
      * test broken links
      */
+    #[Group('network')]
     public function testBrokenExternalLink()
     {
         $filePath = self::$baseTestUrl.'/broken-external-links.html';
@@ -201,6 +217,7 @@ class CrawlerTest extends TestCase
     /**
      * test filtering links callback
      */
+    #[Group('network')]
     public function testfilterCallbackForSubdomain()
     {
         $logger = new Logger('crawler logger');
@@ -236,7 +253,7 @@ class CrawlerTest extends TestCase
         
         $this->assertTrue($testHandler->hasRecordThatMatches(
             '/.*(skipping.+level1-2.html).*/',
-            200
+            Level::Info
         ));
     }
         
@@ -330,14 +347,13 @@ class CrawlerTest extends TestCase
         $this->assertFalse(
             $testHandler->hasRecordThatMatches(
                 '/.*(crawling\stel\:).*/',
-                200
+                Level::Info
             )
         );
-        $this->assertEquals(
-            1,
+        $this->assertTrue(
             $testHandler->hasRecordThatMatches(
                 '/.*(skipping\s"tel\:).*/',
-                200
+                Level::Info
             )
         );
     }
@@ -361,6 +377,7 @@ class CrawlerTest extends TestCase
     }
 
     
+    #[Group('network')]
     public function testNotResolvedUrl()
     {
         $nonFoundUrl = 'http://non-existing-url.com';
@@ -371,6 +388,7 @@ class CrawlerTest extends TestCase
         $this->assertEquals(404, $links[$nonFoundUrl]->getStatusCode());
     }
     
+    #[Group('headless')]
     public function testImageLinkWithHeadlessMode()
     {
         $filePath = '/testWithImage.html';
@@ -414,15 +432,23 @@ class CrawlerTest extends TestCase
         $crawler->setScrapClient(CrawlingFactory::create('Invalid mode'));
     }
 
+    #[Group('headless')]
     public function testJavascriptBasedSite()
     {
-        $crawler = new Crawler('https://teradata.github.io/', 2);
-        $crawler->enableHeadlessBrowserMode();
-        
-        $links = $crawler->traverse()->getLinksArray();
-        $this->assertGreaterThan(3, $links);
+        // links on this page only exist after its JavaScript runs
+        $filePath = self::$baseTestUrl.'/javascript-links.html';
+
+        $httpLinks = (new Crawler($filePath, 1))->traverse()->getLinksArray();
+        $this->assertArrayNotHasKey(self::$baseTestUrl.'/level1-1.html', $httpLinks);
+
+        $links = (new Crawler($filePath, 1))->enableHeadlessBrowserMode()->traverse()->getLinksArray();
+        $this->assertGreaterThan(3, count($links));
+        $this->assertArrayHasKey(self::$baseTestUrl.'/level1-1.html', $links);
+        $this->assertArrayHasKey(self::$baseTestUrl.'/canonical-link.html', $links);
     }
     
+    #[Group('headless')]
+    #[Group('network')]
     public function testJavascriptBased404()
     {
         $url = 'https://www.teradata.com/404-for-page';
@@ -433,6 +459,7 @@ class CrawlerTest extends TestCase
         $this->assertEquals(404, $links[$url]['statusCode']);
     }
     
+    #[Group('headless')]
     public function testJavascriptContentType()
     {
         $filePath = '/images/php-large.png';
