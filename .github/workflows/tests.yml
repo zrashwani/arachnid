@@ -26,10 +26,13 @@ jobs:
       - name: Install dependencies
         run: composer update --no-interaction --no-progress --prefer-dist
 
-      # bdi (dbrekelmans/bdi) crashes on PHP 8.6, so install Chrome + chromedriver here instead
-      - uses: browser-actions/setup-chrome@v1
-        with:
-          install-chromedriver: true
+      # Use the runner's preinstalled Chrome + matching chromedriver
+      # (bdi crashes on PHP 8.6, so it is not used in CI)
+      - name: Put chromedriver on PATH
+        run: |
+          echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
+          google-chrome --version
+          "$CHROMEWEBDRIVER/chromedriver" --version
 
       - name: Run tests
         run: vendor/bin/phpunit --exclude-group network
@@ -51,10 +54,13 @@ jobs:
       - name: Install dependencies
         run: composer update --no-interaction --no-progress --prefer-dist
 
-      # bdi (dbrekelmans/bdi) crashes on PHP 8.6, so install Chrome + chromedriver here instead
-      - uses: browser-actions/setup-chrome@v1
-        with:
-          install-chromedriver: true
+      # Use the runner's preinstalled Chrome + matching chromedriver
+      # (bdi crashes on PHP 8.6, so it is not used in CI)
+      - name: Put chromedriver on PATH
+        run: |
+          echo "$CHROMEWEBDRIVER" >> "$GITHUB_PATH"
+          google-chrome --version
+          "$CHROMEWEBDRIVER/chromedriver" --version
 
       - name: Run network tests
         run: vendor/bin/phpunit --group network
