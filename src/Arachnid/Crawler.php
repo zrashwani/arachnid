@@ -19,7 +19,7 @@ use Symfony\Component\DomCrawler\Crawler as DomCrawler;
  *
  * This library is based on the original blog post by Zeid Rashwani here:
  *
- * <http://zrashwani.com/simple-web-spider-php-goutte>
+ * <https://web.archive.org/web/20210803063511/http://zrashwani.com/simple-web-spider-php-goutte/>
  *
  * Josh Lockhart adapted the original blog post's code (with permission)
  * for Composer and Packagist and updated the syntax to conform with
@@ -27,7 +27,7 @@ use Symfony\Component\DomCrawler\Crawler as DomCrawler;
  *
  * @package Crawler
  * @author  Josh Lockhart <https://github.com/codeguy>
- * @author  Zeid Rashwani <http://zrashwani.com>
+ * @author  Zeid Rashwani <https://github.com/zrashwani>
  */
 class Crawler
 {

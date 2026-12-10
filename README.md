@@ -9,7 +9,7 @@ This library is using [_symfony/panther_](https://github.com/symfony/panther) & 
 
 This library is based on the original blog post by Zeid Rashwani here:
 
-<http://zrashwani.com/simple-web-spider-php-goutte>
+[Simple web spider with PHP Goutte](https://web.archive.org/web/20210803063511/http://zrashwani.com/simple-web-spider-php-goutte/) (archived copy)
 
 Josh Lockhart adapted the original blog post's code (with permission)
 for Composer and Packagist and updated the syntax to conform with
@@ -65,7 +65,7 @@ Headless browser mode can be enabled, so it will use Chrome engine in the backgr
             ->getLinksArray();
 ```
 
-In order to use this, you need to have [chrome-driver](https://sites.google.com/a/chromium.org/chromedriver/) installed on your machine, you can use `dbrekelmans/browser-driver-installer` to install chromedriver locally: 
+In order to use this, you need to have [chrome-driver](https://developer.chrome.com/docs/chromedriver) installed on your machine, you can use `dbrekelmans/browser-driver-installer` to install chromedriver locally: 
 ```
 composer require --dev dbrekelmans/bdi
 ./vendor/bin/bdi driver:chromedriver drivers
@@ -169,7 +169,7 @@ All pull requests must adhere to the [PSR-12 standard](https://www.php-fig.org/p
 ## Authors
 
 * Josh Lockhart <https://github.com/codeguy>
-* Zeid Rashwani <http://zrashwani.com>
+* Zeid Rashwani <https://github.com/zrashwani>
 
 ## License
 
