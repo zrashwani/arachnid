@@ -210,7 +210,8 @@ class CrawlerTest extends TestCase
         $this->assertEquals(200, $links[$filePath]->getStatusCode());
         
         $collection = new LinksCollection($links);
-        $broken = $collection->getBrokenLinks()->keys()->sort()->values()->all();
+        $broken = $collection->getBrokenLinks()->keys()->all();
+        sort($broken);
         // depth 1: links on this page; depth 2: broken links on filter1.html (max depth)
         $this->assertSame([
             self::$baseTestUrl.'/dont-visit-url',

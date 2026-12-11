@@ -137,6 +137,10 @@ or creating Http client scrapper with desired options:
     $externalLinks = $collection->getExternalLinks();
 ```
 
+`LinksCollection` has no dependencies: it supports `foreach`, `count()`, array access, `json_encode()` and basic helpers
+(`filter`, `map`, `each`, `first`, `keys`, `all`, `toArray`). In a Laravel app you can get the full collection API
+with `collect($collection->all())`.
+
 ## Running the tests
 
 ```
@@ -164,7 +168,7 @@ All pull requests must adhere to the [PSR-12 standard](https://www.php-fig.org/p
 
 ## System Requirements
 
-* PHP 8.2+ (tested on 8.2 – 8.6)
+* PHP 8.2+ (tested on 8.2 â€“ 8.6)
 
 ## Authors
 

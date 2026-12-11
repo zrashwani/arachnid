@@ -24,7 +24,6 @@
         "php": "^8.2",
         "ext-spl": "*",
         "guzzlehttp/psr7": "^2.6",
-        "illuminate/collections": "^11.0|^12.0|^13.0",
         "psr/log": "^1.1|^2.0|^3.0",
         "symfony/browser-kit": "^6.4|^7.0|^8.0",
         "symfony/css-selector": "^6.4|^7.0|^8.0",
