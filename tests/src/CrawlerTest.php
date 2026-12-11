@@ -2,49 +2,82 @@
 
 namespace Arachnid;
 
-use Arachnid\Link;
 use Arachnid\Adapters\CrawlingFactory;
+use Monolog\Level;
 use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
 
-use Symfony\Component\Panther\PantherTestCaseTrait;
 use Symfony\Component\Panther\Client as PantherClient;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\BrowserKit\HttpBrowser;
 
 class CrawlerTest extends TestCase
 {
-    public static $baseTestUrl = 'http://127.0.0.1:9001';
-    
-    use PantherTestCaseTrait;
-    
-    protected function setUp(): void
+    public static string $baseTestUrl;
+
+    private static function testPort(): int
     {
-        $options = [
-            'webServerDir' => __DIR__.'/../data',
-            'hostname' => '127.0.0.1',
-            'port' => 9001
-        ];
-        self::startWebServer($options);
-        parent::setUp();
+        return (int) (getenv('ARACHNID_TEST_PORT') ?: 9001);
     }
-    
-    protected function tearDown(): void
+
+    /** @var resource|null PHP built-in web server serving tests/data */
+    private static $webServer = null;
+
+    public static function setUpBeforeClass(): void
     {
-        static::stopWebServer();
-        parent::tearDown();
+        self::$baseTestUrl = 'http://127.0.0.1:' . self::testPort();
+        self::startWebServer();
     }
-    
+
+    public static function tearDownAfterClass(): void
+    {
+        if (self::$webServer !== null) {
+            proc_terminate(self::$webServer);
+            proc_close(self::$webServer);
+            self::$webServer = null;
+        }
+    }
+
+    /**
+     * start `php -S` for the test pages; no dependency on symfony/panther, so the
+     * suite also runs when Panther is not installed
+     */
+    private static function startWebServer(): void
+    {
+        $port = self::testPort();
+        if (@fsockopen('127.0.0.1', $port) !== false) {
+            throw new \RuntimeException("Port $port is already in use; set ARACHNID_TEST_PORT to a free port.");
+        }
+
+        $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        self::$webServer = proc_open(
+            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', __DIR__ . '/../data', __DIR__ . '/../router.php'],
+            [0 => ['file', $null, 'r'], 1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']],
+            $pipes
+        );
+
+        for ($i = 0; $i < 100; $i++) {
+            if (@fsockopen('127.0.0.1', $port) !== false) {
+                return;
+            }
+            usleep(50_000);
+        }
+        throw new \RuntimeException("Test web server did not start on port $port.");
+    }
+
     /**
      * test crawling remote file, ex. google.com
      */
+    #[Group('network')]
     public function testRemoteFile()
     {
         $url = 'https://www.google.com/';
         $crawler = new Crawler($url, 1);
         $crawler->traverse();
         $links = $crawler->getLinks();
-        $this->assertEquals(Adapters\GoutteAdapter::class, get_class($crawler->getScrapClient()));
-        $this->assertEquals(\Goutte\Client::class, get_class($crawler->getScrapClient()->getClient()));
+        $this->assertInstanceOf(Adapters\HttpBrowserAdapter::class, $crawler->getScrapClient());
+        $this->assertInstanceOf(HttpBrowser::class, $crawler->getScrapClient()->getClient());
 
         /*@var $link Link */
         $mainLink = $links[$url];
@@ -57,6 +90,7 @@ class CrawlerTest extends TestCase
     /**
      * test scrapping chrome scrapping client
      */
+    #[Group('headless')]
     public function testSetScrapClient()
     {
         $crawler = new Crawler('index', 1);
@@ -73,7 +107,7 @@ class CrawlerTest extends TestCase
         $crawler2->enableHeadlessBrowserMode();
         $this->assertInstanceOf(
             PantherClient::class,
-            $crawler->getScrapClient()->getClient()
+            $crawler2->getScrapClient()->getClient()
         );
     }
 
@@ -154,7 +188,7 @@ class CrawlerTest extends TestCase
         $links = $crawler->getLinks();
 
         $this->assertEquals(200, $links[$filePath]->getStatusCode());
-        $this->greaterThan(8, count($links));
+        $this->assertGreaterThan(8, count($links));
         
         $this->assertArrayHasKey('http://facebook.com', $links);
         $this->assertArrayHasKey(self::$baseTestUrl.'/sub_dir/level2-3.html', $links);
@@ -184,6 +218,7 @@ class CrawlerTest extends TestCase
     /**
      * test broken links
      */
+    #[Group('network')]
     public function testBrokenExternalLink()
     {
         $filePath = self::$baseTestUrl.'/broken-external-links.html';
@@ -194,13 +229,68 @@ class CrawlerTest extends TestCase
         $this->assertEquals(200, $links[$filePath]->getStatusCode());
         
         $collection = new LinksCollection($links);
-        $this->assertEquals(2, $collection->getBrokenLinks()->count());
+        $broken = $collection->getBrokenLinks()->keys()->all();
+        sort($broken);
+        // depth 1: links on this page; depth 2: broken links on filter1.html (max depth)
+        $this->assertSame([
+            self::$baseTestUrl.'/dont-visit-url',
+            self::$baseTestUrl.'/filter1-broken.html',
+            self::$baseTestUrl.'/sub_dir/level1-3.html',
+            'http://broken-site.invalid/',
+        ], $broken);
     }
 
- 
+    /**
+     * broken links at the max crawl depth are only header-checked, but must still be reported
+     */
+    public function testBrokenLinksAtMaxDepth()
+    {
+        $filePath = self::$baseTestUrl.'/broken-last-depth.html';
+        $links = (new Crawler($filePath, 1))->traverse()->getLinks();
+
+        $broken = (new LinksCollection($links))->getBrokenLinks();
+        $this->assertCount(2, $broken);
+        $this->assertArrayHasKey(self::$baseTestUrl.'/missing-page.html', $broken->all());
+        $this->assertArrayHasKey(self::$baseTestUrl.'/sub_dir/also-missing.html', $broken->all());
+
+        // never-requested links (mailto:) are not broken
+        $this->assertArrayHasKey('mailto:someone@example.com', $links);
+        $this->assertArrayNotHasKey('mailto:someone@example.com', $broken->all());
+
+        $summary = (new LinksCollection($links))->getBrokenLinks(true);
+        $this->assertSame(404, $summary[self::$baseTestUrl.'/missing-page.html']['status_code']);
+    }
+
+    /**
+     * the filter callback also applies at the max depth: rejected links are not requested,
+     * not returned by getLinks() and not reported as broken
+     */
+    public function testFilterAppliesAtMaxDepth()
+    {
+        $testHandler = new \Monolog\Handler\TestHandler();
+        $filePath = self::$baseTestUrl.'/broken-last-depth.html';
+
+        $links = (new Crawler($filePath, 1))
+            ->setLogger(new Logger('test logger', [$testHandler]))
+            ->filterLinks(fn (Link $link): bool => !str_contains((string) $link, 'also-missing'))
+            ->traverse()
+            ->getLinks();
+
+        $this->assertArrayNotHasKey(self::$baseTestUrl.'/sub_dir/also-missing.html', $links);
+        $this->assertTrue($testHandler->hasRecordThatMatches('/skipping.+also-missing\.html.+filter criteria/', Level::Info));
+
+        // links checked at the max depth stay in getLinks() when a filter is set
+        $this->assertSame(200, $links[self::$baseTestUrl.'/filter1.html']->getStatusCode());
+
+        $broken = (new LinksCollection($links))->getBrokenLinks();
+        $this->assertSame([self::$baseTestUrl.'/missing-page.html'], $broken->keys()->all());
+    }
+
+
     /**
      * test filtering links callback
      */
+    #[Group('network')]
     public function testfilterCallbackForSubdomain()
     {
         $logger = new Logger('crawler logger');
@@ -236,7 +326,7 @@ class CrawlerTest extends TestCase
         
         $this->assertTrue($testHandler->hasRecordThatMatches(
             '/.*(skipping.+level1-2.html).*/',
-            200
+            Level::Info
         ));
     }
         
@@ -330,14 +420,13 @@ class CrawlerTest extends TestCase
         $this->assertFalse(
             $testHandler->hasRecordThatMatches(
                 '/.*(crawling\stel\:).*/',
-                200
+                Level::Info
             )
         );
-        $this->assertEquals(
-            1,
+        $this->assertTrue(
             $testHandler->hasRecordThatMatches(
                 '/.*(skipping\s"tel\:).*/',
-                200
+                Level::Info
             )
         );
     }
@@ -361,6 +450,7 @@ class CrawlerTest extends TestCase
     }
 
     
+    #[Group('network')]
     public function testNotResolvedUrl()
     {
         $nonFoundUrl = 'http://non-existing-url.com';
@@ -371,6 +461,7 @@ class CrawlerTest extends TestCase
         $this->assertEquals(404, $links[$nonFoundUrl]->getStatusCode());
     }
     
+    #[Group('headless')]
     public function testImageLinkWithHeadlessMode()
     {
         $filePath = '/testWithImage.html';
@@ -414,15 +505,23 @@ class CrawlerTest extends TestCase
         $crawler->setScrapClient(CrawlingFactory::create('Invalid mode'));
     }
 
+    #[Group('headless')]
     public function testJavascriptBasedSite()
     {
-        $crawler = new Crawler('https://teradata.github.io/', 2);
-        $crawler->enableHeadlessBrowserMode();
-        
-        $links = $crawler->traverse()->getLinksArray();
-        $this->assertGreaterThan(3, $links);
+        // links on this page only exist after its JavaScript runs
+        $filePath = self::$baseTestUrl.'/javascript-links.html';
+
+        $httpLinks = (new Crawler($filePath, 1))->traverse()->getLinksArray();
+        $this->assertArrayNotHasKey(self::$baseTestUrl.'/level1-1.html', $httpLinks);
+
+        $links = (new Crawler($filePath, 1))->enableHeadlessBrowserMode()->traverse()->getLinksArray();
+        $this->assertGreaterThan(3, count($links));
+        $this->assertArrayHasKey(self::$baseTestUrl.'/level1-1.html', $links);
+        $this->assertArrayHasKey(self::$baseTestUrl.'/canonical-link.html', $links);
     }
     
+    #[Group('headless')]
+    #[Group('network')]
     public function testJavascriptBased404()
     {
         $url = 'https://www.teradata.com/404-for-page';
@@ -433,6 +532,7 @@ class CrawlerTest extends TestCase
         $this->assertEquals(404, $links[$url]['statusCode']);
     }
     
+    #[Group('headless')]
     public function testJavascriptContentType()
     {
         $filePath = '/images/php-large.png';

@@ -1,0 +1,16 @@
+<html>
+	<head>
+		<title>JavaScript Rendered Links</title>
+	</head>
+	<body>
+		<div id="menu"></div>
+		<script>
+			['index.html', 'level1-1.html', 'filter1.html', 'canonical-link.html'].forEach(function (href) {
+				var a = document.createElement('a');
+				a.href = href;
+				a.textContent = href;
+				document.getElementById('menu').appendChild(a);
+			});
+		</script>
+	</body>
+</html>

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Arachnid;
 
 use GuzzleHttp\Psr7\Uri as GuzzleUri;
@@ -7,264 +9,232 @@ use GuzzleHttp\Psr7\UriResolver;
 
 /**
  * Link object for url to crawl
- *
  */
 class Link extends GuzzleUri
 {
-    /**
-     * original url
-     * @var string
-     */
-    private $originalUrl;
-    
-    /**
-     * parent link which this crawled from
-     * @var Link
-     */
-    private $parentLink;
-    
-    private $metaInfo;
-    
-    private $statusCode;
-    
-    private $status;
-    
-    private $contentType;
-    
-    private $crawlDepth;
-    
-    private $shouldVisit = true;
-    
-    private $errorInfo;
-       
-    public function __construct($uri = '', $parentLink = null)
+    private const STOP_LINK_PATTERNS = [
+        '@^javascript\:.*$@i',
+        '@^mailto\:.*@i',
+        '@^tel\:.*@i',
+        '@^skype\:.*@i',
+        '@^fax\:.*@i',
+    ];
+
+    /** original url as found in the page */
+    private string $originalUrl;
+
+    /** parent link which this was crawled from */
+    private ?Link $parentLink;
+
+    /** @var array<string, mixed> */
+    private array $metaInfo = [];
+
+    private ?int $statusCode = null;
+
+    private ?string $status = null;
+
+    private ?string $contentType = null;
+
+    private int $crawlDepth;
+
+    private bool $shouldVisit = true;
+
+    private int|string|null $errorInfo = null;
+
+    public function __construct(string $uri = '', ?Link $parentLink = null)
     {
         $this->originalUrl = $uri;
         $this->parentLink = $parentLink;
-        if (strpos($this->originalUrl, "//") === 0
-                && $this->parentLink !== null) { //uri starts with "//"
-            $uri = $this->parentLink->getScheme().":".$uri;
+        if (str_starts_with($uri, '//') && $parentLink !== null) {
+            $uri = $parentLink->getScheme() . ':' . $uri;
         }
-        $this->crawlDepth = $this->parentLink != null ?
-                $this->parentLink->getCrawlDepth() + 1 : 0;
+        $this->crawlDepth = $parentLink !== null ? $parentLink->getCrawlDepth() + 1 : 0;
         parent::__construct($uri);
     }
-    
-    public function getParentLink()
+
+    public function getParentLink(): ?Link
     {
         return $this->parentLink;
     }
-    
-    public function setStatusCode($statusCode)
+
+    public function setStatusCode(int|string|null $statusCode): static
     {
-        $this->statusCode = $statusCode;
+        $this->statusCode = $statusCode === null ? null : (int) $statusCode;
         return $this;
     }
-    
-    public function getStatusCode()
+
+    public function getStatusCode(): ?int
     {
         return $this->statusCode;
     }
-    
-    public function setStatus($status)
+
+    public function setStatus(?string $status): static
     {
         $this->status = $status;
         return $this;
     }
-    
-    public function getStatus()
+
+    public function getStatus(): ?string
     {
         return $this->status;
     }
 
-    public function setContentType($contentType)
+    public function setContentType(?string $contentType): static
     {
         $this->contentType = $contentType;
         return $this;
     }
-    
-    public function getContentType()
+
+    public function getContentType(): ?string
     {
         return $this->contentType;
     }
-    
-    public function getCrawlDepth()
+
+    public function getCrawlDepth(): int
     {
-        return $this->crawlDepth != null ? $this->crawlDepth : 0;
+        return $this->crawlDepth;
     }
-    
-    public function setErrorInfo($errorInfo)
+
+    public function setErrorInfo(int|string|null $errorInfo): static
     {
         $this->errorInfo = $errorInfo;
+        return $this;
     }
-    
-    public function getErrorInfo()
+
+    public function getErrorInfo(): int|string|null
     {
         return $this->errorInfo;
     }
-    
-    public function getOriginalUrl()
+
+    public function getOriginalUrl(): string
     {
         return $this->originalUrl;
     }
-    
-    public function setAsShouldVisit($value=true)
+
+    public function setAsShouldVisit(bool $value = true): static
     {
         $this->shouldVisit = $value;
+        return $this;
     }
-    
-    public function shouldNotVisit()
+
+    public function shouldNotVisit(): bool
     {
         return $this->shouldVisit === false;
     }
-    
-    public function getMetaInfoArray()
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getMetaInfoArray(): array
     {
         return $this->metaInfo;
     }
-    
-    public function getMetaInfo($name)
-    {
-        return isset($this->metaInfo[$name])===true?
-              $this->metaInfo[$name]:null;
-    }
-    
 
-    public function setMetaInfo($name, $value)
+    public function getMetaInfo(string $name): mixed
+    {
+        return $this->metaInfo[$name] ?? null;
+    }
+
+    public function setMetaInfo(string $name, mixed $value): static
     {
         $this->metaInfo[$name] = $value;
         return $this;
     }
-    
-    public function addMetaInfo($name, $value)
+
+    public function addMetaInfo(string $name, mixed $value): static
     {
         $this->metaInfo[$name][] = $value;
         return $this;
     }
-    
-    public function getParentUrl()
+
+    public function getParentUrl(): ?string
     {
-        return $this->parentLink!==null?$this->parentLink->getAbsoluteUrl():null;
+        return $this->parentLink?->getAbsoluteUrl();
     }
 
     /**
      * converting nodeUrl to absolute Url form
-     * @param boolean $withFragment
-     * @return string
      */
-    public function getAbsoluteUrl($withFragment=true)
+    public function getAbsoluteUrl(bool $withFragment = true): string
     {
-        if ($this->isCrawlable() === false && empty($this->getFragment())) {
-            $absolutePath = $this->getOriginalUrl();
-        } else {
-            if ($this->parentLink !== null) {
-                $newUri = UriResolver::resolve($this->parentLink, $this);
-            } else {
-                $newUri = $this;
-            }
-            
-            $absolutePath = GuzzleUri::composeComponents(
-                $newUri->getScheme(),
-                $newUri->getAuthority(),
-                $newUri->getPath(),
-                $newUri->getQuery(),
-                $withFragment===true?$this->getFragment():""
-            );
+        if ($this->isCrawlable() === false && $this->getFragment() === '') {
+            return $this->getOriginalUrl();
         }
-        
-        return $absolutePath;
+
+        $newUri = $this->parentLink !== null
+            ? UriResolver::resolve($this->parentLink, $this)
+            : $this;
+
+        return GuzzleUri::composeComponents(
+            $newUri->getScheme(),
+            $newUri->getAuthority(),
+            $newUri->getPath(),
+            $newUri->getQuery(),
+            $withFragment === true ? $this->getFragment() : ''
+        );
     }
-    
+
     /**
      * Is a given URL crawlable?
-     * @param  string $url
-     * @return bool
      */
-    public function isCrawlable()
+    public function isCrawlable(): bool
     {
-        if (empty($this->getPath()) === true &&
-                ($this->parentLink && empty($this->parentLink->getPath()))) {
+        if ($this->getPath() === '' && $this->parentLink !== null && $this->parentLink->getPath() === '') {
             return false;
         }
 
-        $stop_links = array(
-            '@^javascript\:.*$@i',
-            '@^mailto\:.*@i',
-            '@^tel\:.*@i',
-            '@^skype\:.*@i',
-            '@^fax\:.*@i',
-        );
-
-        foreach ($stop_links as $ptrn) {
-            if (preg_match($ptrn, $this->getOriginalUrl()) === 1) {
+        foreach (self::STOP_LINK_PATTERNS as $pattern) {
+            if (preg_match($pattern, $this->getOriginalUrl()) === 1) {
                 return false;
             }
         }
-        
+
         return true;
     }
-    
+
     /**
-     * Is URL external?
-     * @param bool $localFile is the link from local file?
-     * @return bool
+     * Is URL external to the page it was found on?
      */
-    public function isExternal()
+    public function isExternal(): bool
     {
-        $parentLink = $this->parentLink;
-        if ($parentLink===null) { //parentLink is null in case of baseUrl
+        if ($this->parentLink === null) { // parentLink is null in case of baseUrl
             return false;
         }
-                    
-        $isExternal = $this->getHost() !== "" &&
-                    ($this->getHost() != $parentLink->getHost());
 
-        return $isExternal;
+        return $this->getHost() !== '' && $this->getHost() !== $this->parentLink->getHost();
     }
-    
-    public function getComputedPath()
+
+    public function getComputedPath(): string
     {
         if (!$this->isCrawlable() || $this->isExternal()) {
-            $path = $this->getOriginalUrl();
-        } else {
-            $path = $this->removeDotsFromPath();
+            return $this->getOriginalUrl();
         }
-        return $path;
+        return $this->removeDotsFromPath();
     }
-    
-    public function __toString()
+
+    public function __toString(): string
     {
         return $this->originalUrl;
     }
-    
+
     /**
-     * check if specific status code can be crawled or not
-     * @param int $statusCode
-     * @return boolean
+     * check if the link's status code can be crawled or not
      */
     public function checkCrawlableStatusCode(): bool
     {
         $statusCode = $this->getStatusCode();
-        if ($statusCode >= 400 && $statusCode <= 599) {
-            return false;
-        } else {
-            return true;
-        }
+        return !($statusCode >= 400 && $statusCode <= 599);
     }
-    
+
     /**
      * remove dots from uri
-     * @return string
      */
-    protected function removeDotsFromPath()
+    protected function removeDotsFromPath(): string
     {
-        if ($this->parentLink !== null) {
-            $newUri = UriResolver::resolve($this->parentLink, $this);
-        } else {
-            $newUri = $this;
-        }
-        $finalPath = UriResolver::removeDotSegments($newUri->getPath());
-        
-        return $finalPath;
+        $newUri = $this->parentLink !== null
+            ? UriResolver::resolve($this->parentLink, $this)
+            : $this;
+
+        return UriResolver::removeDotSegments($newUri->getPath());
     }
 }

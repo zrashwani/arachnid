@@ -2,7 +2,7 @@
 
 namespace Arachnid;
 
-use Arachnid\Link;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class LinkTest extends TestCase
@@ -10,8 +10,8 @@ class LinkTest extends TestCase
     
     /**
      * test get absolute Url
-     * @dataProvider urlAbsoluteProvider
      */
+    #[DataProvider('urlAbsoluteProvider')]
     public function testGetAbsoluteUrl($baseUrl, $nodeUrl, $expectedUrl)
     {
         $link = new Link($nodeUrl, new Link($baseUrl));
@@ -22,7 +22,7 @@ class LinkTest extends TestCase
      * provider data for absolute url method
      * @return array
      */
-    public function urlAbsoluteProvider()
+    public static function urlAbsoluteProvider()
     {
         return [
             [
@@ -98,10 +98,10 @@ class LinkTest extends TestCase
     }
         
     /**
-     * @dataProvider crawlableLinksProvider
      * @param string $url
      * @param bool $expected
      */
+    #[DataProvider('crawlableLinksProvider')]
     public function testCheckIfCrawlable($url, $expected)
     {
         $parentLink = new Link('http://example');
@@ -110,10 +110,10 @@ class LinkTest extends TestCase
     }
         
     /**
-    * @dataProvider ExternalLinksProvider
     * @param Link $url
     * @param bool $expected
     */
+    #[DataProvider('ExternalLinksProvider')]
     public function testCheckIfExternal($url, $expected)
     {
         $parentLink = new Link('http://mysite.com');
@@ -125,7 +125,7 @@ class LinkTest extends TestCase
     * data provider for checkIfCrawlable method
     * @return array
     */
-    public function crawlableLinksProvider()
+    public static function crawlableLinksProvider()
     {
         return [
         ['javascript:void(0)', false],
@@ -142,7 +142,7 @@ class LinkTest extends TestCase
      * data provider for checkIfExternal method
      * @return array
      */
-    public function ExternalLinksProvider()
+    public static function ExternalLinksProvider()
     {
         return [
         ['http://mysite.com/my-url', false],
@@ -155,11 +155,11 @@ class LinkTest extends TestCase
     }
 
     /**
-     * @dataProvider getPathFromUrlProvider
      * @param string $baseUrl
      * @param string $uri
      * @param string $expected
      */
+    #[DataProvider('getPathFromUrlProvider')]
     public function testGetPathFromUrl($baseUrl, $uri, $expected)
     {
         $parentLink = new Link($baseUrl);
@@ -172,7 +172,7 @@ class LinkTest extends TestCase
      * data provider for getPathFromUrl method
      * @return array
      */
-    public function getPathFromUrlProvider()
+    public static function getPathFromUrlProvider()
     {
         return [
         ['http://example.com', '/ar/testing', '/ar/testing'],
@@ -196,7 +196,7 @@ class LinkTest extends TestCase
      * data provide for checking status code if crawlable
      * @return array data for check crawlable status code
      */
-    public function crawlableStatusCodeProvider()
+    public static function crawlableStatusCodeProvider()
     {
         return [
            [301, true],
@@ -211,10 +211,10 @@ class LinkTest extends TestCase
     }
     
     /**
-     * @dataProvider crawlableStatusCodeProvider
      * @param int $statusCode
      * @param bool $expected
      */
+    #[DataProvider('crawlableStatusCodeProvider')]
     public function testCrawlableStatusCode($statusCode, $expected)
     {
         $link = new Link('http://example.com');
