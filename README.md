@@ -23,16 +23,15 @@ the PSR-2 coding standard.
 
 ## How to Install
 
-You can install this library with [Composer][composer]. Drop this into your `composer.json`
-manifest file:
+You can install this library with [Composer][composer]:
 
-    {
-        "require": {
-            "zrashwani/arachnid": "dev-master"
-        }
-    }
+```
+composer require zrashwani/arachnid
+```
 
-Then run `composer install`.
+This adds `"zrashwani/arachnid": "^3.0"` to your `composer.json`. Version 3 requires PHP 8.2+;
+for older PHP versions use `^2.2`. To crawl JavaScript-rendered sites, also install the optional
+headless browser support (see [Enabling Headless Browser mode](#enabling-headless-browser-mode)).
 
 ## Getting Started
 
