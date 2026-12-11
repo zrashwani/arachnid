@@ -7,7 +7,6 @@ use Monolog\Level;
 use Monolog\Logger;
 use Monolog\Handler\StreamHandler;
 
-use Symfony\Component\Panther\PantherTestCaseTrait;
 use Symfony\Component\Panther\Client as PantherClient;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -22,31 +21,51 @@ class CrawlerTest extends TestCase
         return (int) (getenv('ARACHNID_TEST_PORT') ?: 9001);
     }
 
+    /** @var resource|null PHP built-in web server serving tests/data */
+    private static $webServer = null;
+
     public static function setUpBeforeClass(): void
     {
         self::$baseTestUrl = 'http://127.0.0.1:' . self::testPort();
+        self::startWebServer();
     }
-    
-    use PantherTestCaseTrait;
-    
-    protected function setUp(): void
+
+    public static function tearDownAfterClass(): void
     {
-        $options = [
-            'webServerDir' => __DIR__.'/../data',
-            'hostname' => '127.0.0.1',
-            'port' => self::testPort(),
-            'router' => __DIR__.'/../router.php',
-        ];
-        self::startWebServer($options);
-        parent::setUp();
+        if (self::$webServer !== null) {
+            proc_terminate(self::$webServer);
+            proc_close(self::$webServer);
+            self::$webServer = null;
+        }
     }
-    
-    protected function tearDown(): void
+
+    /**
+     * start `php -S` for the test pages; no dependency on symfony/panther, so the
+     * suite also runs when Panther is not installed
+     */
+    private static function startWebServer(): void
     {
-        static::stopWebServer();
-        parent::tearDown();
+        $port = self::testPort();
+        if (@fsockopen('127.0.0.1', $port) !== false) {
+            throw new \RuntimeException("Port $port is already in use; set ARACHNID_TEST_PORT to a free port.");
+        }
+
+        $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        self::$webServer = proc_open(
+            [PHP_BINARY, '-S', "127.0.0.1:$port", '-t', __DIR__ . '/../data', __DIR__ . '/../router.php'],
+            [0 => ['file', $null, 'r'], 1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']],
+            $pipes
+        );
+
+        for ($i = 0; $i < 100; $i++) {
+            if (@fsockopen('127.0.0.1', $port) !== false) {
+                return;
+            }
+            usleep(50_000);
+        }
+        throw new \RuntimeException("Test web server did not start on port $port.");
     }
-    
+
     /**
      * test crawling remote file, ex. google.com
      */

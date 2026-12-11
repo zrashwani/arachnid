@@ -4,13 +4,39 @@ declare(strict_types=1);
 
 namespace Arachnid\Adapters;
 
+use Arachnid\Exceptions\MissingDependencyException;
+use Symfony\Component\BrowserKit\AbstractBrowser;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Panther\Client as PantherClient;
 use Symfony\Component\Process\ExecutableFinder;
 
+/**
+ * Headless Chrome adapter. Requires the optional symfony/panther package.
+ */
 class PantherChromeAdapter implements CrawlingAdapterInterface
 {
     private PantherClient $client;
+
+    /**
+     * whether symfony/panther is installed
+     */
+    public static function isAvailable(): bool
+    {
+        return class_exists(PantherClient::class);
+    }
+
+    /**
+     * @throws MissingDependencyException when symfony/panther is not installed
+     */
+    public static function assertAvailable(): void
+    {
+        if (!self::isAvailable()) {
+            throw new MissingDependencyException(
+                'Headless browser mode needs the optional "symfony/panther" package. '
+                . 'Install it with: composer require symfony/panther'
+            );
+        }
+    }
 
     /**
      * @param array<string, mixed> $options options passed to Panther's ChromeManager
@@ -18,6 +44,7 @@ class PantherChromeAdapter implements CrawlingAdapterInterface
      */
     public function __construct(array $options = [], ?string $chromeDriverBinary = null)
     {
+        self::assertAvailable();
         $this->client = PantherClient::createChromeClient(
             $chromeDriverBinary ?? self::findChromeDriverBinary(),
             null,
@@ -30,7 +57,11 @@ class PantherChromeAdapter implements CrawlingAdapterInterface
         return $this->client->request('GET', $url);
     }
 
-    public function getClient(): PantherClient
+    /**
+     * @return PantherClient declared as AbstractBrowser so this class can be loaded
+     *                       (and report a missing dependency) without symfony/panther
+     */
+    public function getClient(): AbstractBrowser
     {
         return $this->client;
     }

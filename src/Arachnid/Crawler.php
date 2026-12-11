@@ -6,6 +6,8 @@ namespace Arachnid;
 
 use Arachnid\Adapters\CrawlingAdapterInterface;
 use Arachnid\Adapters\CrawlingFactory;
+use Arachnid\Adapters\PantherChromeAdapter;
+use Arachnid\Exceptions\MissingDependencyException;
 use Arachnid\Exceptions\InvalidUrlException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
@@ -265,9 +267,11 @@ class Crawler
 
     /**
      * enable headless browser by using chrome client in the background
+     * @throws MissingDependencyException when the optional symfony/panther package is not installed
      */
     public function enableHeadlessBrowserMode(): static
     {
+        PantherChromeAdapter::assertAvailable(); // fail early, before any crawling
         $this->headlessBrowserEnabled = true;
         return $this;
     }

@@ -65,7 +65,13 @@ Headless browser mode can be enabled, so it will use Chrome engine in the backgr
             ->getLinksArray();
 ```
 
-In order to use this, you need to have [chrome-driver](https://developer.chrome.com/docs/chromedriver) installed on your machine, you can use `dbrekelmans/browser-driver-installer` to install chromedriver locally: 
+Symfony Panther is an **optional** dependency, so the default install stays small. Install it to use headless mode
+(without it, `enableHeadlessBrowserMode()` throws a `MissingDependencyException` with this hint):
+```
+composer require symfony/panther
+```
+
+You also need to have [chrome-driver](https://developer.chrome.com/docs/chromedriver) installed on your machine; you can use `dbrekelmans/browser-driver-installer` to install chromedriver locally: 
 ```
 composer require --dev dbrekelmans/bdi
 ./vendor/bin/bdi driver:chromedriver drivers

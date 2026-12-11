@@ -37,6 +37,29 @@ jobs:
       - name: Run tests
         run: vendor/bin/phpunit --exclude-group network
 
+  without-panther:
+    name: Without Panther (PHP 8.2)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, mbstring, zip
+          coverage: none
+
+      # symfony/panther is optional: install everything except it
+      - name: Install dependencies without Panther
+        run: |
+          composer remove --dev symfony/panther symfony/process --no-update --no-interaction
+          composer update --no-interaction --no-progress --prefer-dist
+          ! composer show symfony/panther
+
+      - name: Run tests
+        run: vendor/bin/phpunit --exclude-group network --exclude-group headless
+
   network-tests:
     name: Network tests (PHP 8.6)
     runs-on: ubuntu-latest
