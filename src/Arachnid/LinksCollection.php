@@ -27,13 +27,14 @@ class LinksCollection extends Collection
     }
 
     /**
-     * getting broken links
+     * getting broken links: links that were requested and answered with a 4xx/5xx status
+     * (including links at the max crawl depth, which are only header-checked)
      * @param bool $showSummaryInfo if set to true, it will return only status_code and source page
      */
     public function getBrokenLinks(bool $showSummaryInfo = false): static
     {
         $brokenLinks = $this->filter(
-            fn (Link $link): bool => !$link->shouldNotVisit() // exclude links that are not visited
+            fn (Link $link): bool => $link->getStatusCode() !== null // exclude links never requested
                 && $link->checkCrawlableStatusCode() === false
         );
 

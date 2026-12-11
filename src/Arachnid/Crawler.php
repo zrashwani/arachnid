@@ -89,6 +89,12 @@ class Crawler
     private array $links = [];
 
     /**
+     * URLs rejected by the filter callback (never requested)
+     * @var array<string, true>
+     */
+    private array $filteredOutUrls = [];
+
+    /**
      * @param string $baseUrl base url to be crawled
      * @param int $maxDepth depth of links to be crawled
      * @param array<string, mixed> $config scrapping client extra options
@@ -120,8 +126,16 @@ class Crawler
             }
             if ($currLink->getCrawlDepth() >= $this->maxDepth && $currLink->isCrawlable()) {
                 // if link is at or beyond max crawl depth, just check
-                // the headers (to see if it is broken or not) and don't traverse
-                $this->fillHeaderInfo($currLink);
+                // the headers (to see if it is broken or not) and don't traverse;
+                // links rejected by the filter callback are not requested at all
+                if ($this->passesFilter($currLink)) {
+                    $this->fillHeaderInfo($currLink);
+                } else {
+                    $this->filteredOutUrls[$currUrl] = true;
+                    $this->log(LogLevel::INFO, 'skipping "' . $currUrl . '" url not matching filter criteria', [
+                        'depth' => $currLink->getCrawlDepth(),
+                    ]);
+                }
                 $currLink->setAsShouldVisit(false);
             } else {
                 $this->traverseSingle($currLink);
@@ -138,14 +152,9 @@ class Crawler
      */
     public function getLinks(): array
     {
-        if ($this->filterCallback === null) {
-            return $this->visitedLinks;
-        }
-
-        return array_filter(
-            $this->visitedLinks,
-            fn (Link $linkObj): bool => $linkObj->shouldNotVisit() === false
-        );
+        // links rejected by the filter callback are left out; links that were only
+        // header-checked (max depth) or not crawlable (mailto:, tel:, ...) are kept
+        return array_diff_key($this->visitedLinks, $this->filteredOutUrls);
     }
 
     /**
@@ -192,8 +201,9 @@ class Crawler
         }
 
         $filterLinks = $this->filterCallback;
-        if ($filterLinks !== null && $filterLinks($linkObj) === false) {
+        if (!$this->passesFilter($linkObj)) {
             $linkObj->setAsShouldVisit(false);
+            $this->filteredOutUrls[$fullUrl] = true;
             $this->log(
                 LogLevel::INFO,
                 'skipping "' . $fullUrl . '" url not matching filter criteria',
@@ -219,6 +229,14 @@ class Crawler
                 $this->log(LogLevel::ERROR, $fullUrl . ' broken link detected code=' . $e->getCode());
             }
         }
+    }
+
+    /**
+     * whether the link is accepted by the filter callback (always true without one)
+     */
+    protected function passesFilter(Link $linkObj): bool
+    {
+        return $this->filterCallback === null || ($this->filterCallback)($linkObj) !== false;
     }
 
     /**

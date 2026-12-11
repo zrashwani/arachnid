@@ -210,10 +210,63 @@ class CrawlerTest extends TestCase
         $this->assertEquals(200, $links[$filePath]->getStatusCode());
         
         $collection = new LinksCollection($links);
-        $this->assertEquals(2, $collection->getBrokenLinks()->count());
+        $broken = $collection->getBrokenLinks()->keys()->sort()->values()->all();
+        // depth 1: links on this page; depth 2: broken links on filter1.html (max depth)
+        $this->assertSame([
+            self::$baseTestUrl.'/dont-visit-url',
+            self::$baseTestUrl.'/filter1-broken.html',
+            self::$baseTestUrl.'/sub_dir/level1-3.html',
+            'http://broken-site.invalid/',
+        ], $broken);
     }
 
- 
+    /**
+     * broken links at the max crawl depth are only header-checked, but must still be reported
+     */
+    public function testBrokenLinksAtMaxDepth()
+    {
+        $filePath = self::$baseTestUrl.'/broken-last-depth.html';
+        $links = (new Crawler($filePath, 1))->traverse()->getLinks();
+
+        $broken = (new LinksCollection($links))->getBrokenLinks();
+        $this->assertCount(2, $broken);
+        $this->assertArrayHasKey(self::$baseTestUrl.'/missing-page.html', $broken->all());
+        $this->assertArrayHasKey(self::$baseTestUrl.'/sub_dir/also-missing.html', $broken->all());
+
+        // never-requested links (mailto:) are not broken
+        $this->assertArrayHasKey('mailto:someone@example.com', $links);
+        $this->assertArrayNotHasKey('mailto:someone@example.com', $broken->all());
+
+        $summary = (new LinksCollection($links))->getBrokenLinks(true);
+        $this->assertSame(404, $summary[self::$baseTestUrl.'/missing-page.html']['status_code']);
+    }
+
+    /**
+     * the filter callback also applies at the max depth: rejected links are not requested,
+     * not returned by getLinks() and not reported as broken
+     */
+    public function testFilterAppliesAtMaxDepth()
+    {
+        $testHandler = new \Monolog\Handler\TestHandler();
+        $filePath = self::$baseTestUrl.'/broken-last-depth.html';
+
+        $links = (new Crawler($filePath, 1))
+            ->setLogger(new Logger('test logger', [$testHandler]))
+            ->filterLinks(fn (Link $link): bool => !str_contains((string) $link, 'also-missing'))
+            ->traverse()
+            ->getLinks();
+
+        $this->assertArrayNotHasKey(self::$baseTestUrl.'/sub_dir/also-missing.html', $links);
+        $this->assertTrue($testHandler->hasRecordThatMatches('/skipping.+also-missing\.html.+filter criteria/', Level::Info));
+
+        // links checked at the max depth stay in getLinks() when a filter is set
+        $this->assertSame(200, $links[self::$baseTestUrl.'/filter1.html']->getStatusCode());
+
+        $broken = (new LinksCollection($links))->getBrokenLinks();
+        $this->assertSame([self::$baseTestUrl.'/missing-page.html'], $broken->keys()->all());
+    }
+
+
     /**
      * test filtering links callback
      */
